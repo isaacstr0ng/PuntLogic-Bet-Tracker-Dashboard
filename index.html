@@ -213,7 +213,7 @@ td:first-child{text-align:left;font-weight:600;color:var(--text);}
       <span class="nav-label">Bet Type</span>
       <select class="nav-select" id="activitySelect" onchange="setActivity(this.value)">
         <option value="All">All</option>
-        <option value="Non-Promo">Non-Promo</option>
+        <option value="Non Promo">Non Promo</option>
         <option value="Promo">Promo (incl. Qualifying)</option>
         <option value="Qualifying">Qualifying only</option>
         <option value="Mug">Mug</option>
@@ -342,7 +342,9 @@ let customStart=null, customEnd=null; // custom date range (when period==='custo
 let currentPanelTab='bookie';
 let matrixShowAll=false; // Bowler × Bookie: false=active accounts only, true=all accounts
 let matrixBowlerFilter='All', matrixBookieFilter='All'; // Bowler × Bookie in-tab filters
-let matrixCashSort=null; // null=neutral, 'asc'=low→high, 'desc'=high→low
+let matrixCashSort=null;   // null=neutral, 'asc'=low→high, 'desc'=high→low
+let matrixBonusSort=null;  // null=neutral, 'asc'=low→high, 'desc'=high→low
+let matrixStatusFilter=null; // null=all, 'warm'/'semi-gubbed'/'gubbed'/'limited'/'none'=filter by status
 let recentPage=0; const RECENT_PER_PAGE=15, RECENT_MAX=150; // Recent Bets pagination
 
 // ─── CSV Parsing ─────────────────────────────────────────────────
@@ -591,7 +593,9 @@ function renderPanelTab(tab){
 function toggleMatrixScope(on){matrixShowAll=on;renderPanelTab('matrix');}
 function setMatrixBowler(v){matrixBowlerFilter=v;renderPanelTab('matrix');}
 function setMatrixBookie(v){matrixBookieFilter=v;renderPanelTab('matrix');}
-function resetMatrixFilters(){matrixBowlerFilter='All';matrixBookieFilter='All';renderPanelTab('matrix');}
+function toggleMatrixStatus(s){matrixStatusFilter=matrixStatusFilter===s?null:s;renderPanelTab('matrix');}
+function resetMatrixFilters(){matrixBowlerFilter='All';matrixBookieFilter='All';matrixStatusFilter=null;matrixCashSort=null;matrixBonusSort=null;renderPanelTab('matrix');}
+function cycleMatrixBonusSort(){matrixBonusSort=matrixBonusSort===null?'asc':matrixBonusSort==='asc'?'desc':null;matrixCashSort=null;renderPanelTab('matrix');}
 
 function renderBookmakerSummary(){
   const map={};
@@ -681,23 +685,37 @@ function renderBowlerBookieMatrix(){
   }
   if(matrixCashSort==='asc') rows.sort((a,b)=>a.cashBal-b.cashBal);
   else if(matrixCashSort==='desc') rows.sort((a,b)=>b.cashBal-a.cashBal);
+  else if(matrixBonusSort==='asc') rows.sort((a,b)=>a.bonusBal-b.bonusBal);
+  else if(matrixBonusSort==='desc') rows.sort((a,b)=>b.bonusBal-a.bonusBal);
   else rows.sort((a,b)=>a.bowler.localeCompare(b.bowler)||a.bookie.localeCompare(b.bookie));
   // Apply most-recent status (from the value-less status rows) to each visible account.
   rows.forEach(r=>{const sm=statusMap[`${r.bowler}|||${r.bookie}`];if(sm) r.status=sm.status;});
   // In-tab Bowler / Bookmaker filters (options drawn from the full account universe).
   const allBowlers=[...new Set(Object.values(map).map(m=>m.bowler))].filter(Boolean).sort();
   const allBookies=[...new Set(Object.values(map).map(m=>m.bookie))].filter(Boolean).sort();
-  rows=rows.filter(r=>(matrixBowlerFilter==='All'||r.bowler===matrixBowlerFilter)&&(matrixBookieFilter==='All'||r.bookie===matrixBookieFilter));
+  rows=rows.filter(r=>{
+    if(matrixBowlerFilter!=='All'&&r.bowler!==matrixBowlerFilter) return false;
+    if(matrixBookieFilter!=='All'&&r.bookie!==matrixBookieFilter) return false;
+    if(matrixStatusFilter!==null){
+      if(matrixStatusFilter==='none'&&r.status!==null) return false;
+      if(matrixStatusFilter!=='none'&&r.status!==matrixStatusFilter) return false;
+    }
+    return true;
+  });
   const opt=(v,sel,allLbl)=>`<option value="${v}" ${v===sel?'selected':''}>${v==='All'?allLbl:v}</option>`;
   const bowlerOpts=opt('All',matrixBowlerFilter,'All Bowlers')+allBowlers.map(v=>opt(v,matrixBowlerFilter)).join('');
   const bookieOpts=opt('All',matrixBookieFilter,'All Bookmakers')+allBookies.map(v=>opt(v,matrixBookieFilter)).join('');
+  const statusBtn=(label,key,color)=>{
+    const active=matrixStatusFilter===key;
+    return`<button onclick="toggleMatrixStatus('${key}')" title="Filter by ${label}" style="background:${active?color+'22':'none'};border:${active?'1px solid '+color:'1px solid transparent'};border-radius:4px;cursor:pointer;padding:2px 6px;font-size:11px;color:${color};display:inline-flex;align-items:center;gap:3px;white-space:nowrap;">● ${label}</button>`;
+  };
   const header=`<div class="panel-section-title">${rows.length} ${matrixShowAll?'accounts (all)':'active accounts'}</div>
-  <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;flex-wrap:wrap;">
-    <span style="font-size:11px;color:#3fb950;">● Warm</span>
-    <span style="font-size:11px;color:#ff8a80;">● Semi-Gubbed</span>
-    <span style="font-size:11px;color:#ef5350;">● Gubbed</span>
-    <span style="font-size:11px;color:#b71c1c;">● Limited</span>
-    <span style="font-size:11px;color:var(--muted);">● No status</span>
+  <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+    ${statusBtn('Warm','warm','#3fb950')}
+    ${statusBtn('Semi-Gubbed','semi-gubbed','#ff8a80')}
+    ${statusBtn('Gubbed','gubbed','#ef5350')}
+    ${statusBtn('Limited','limited','#b71c1c')}
+    ${statusBtn('No status','none','var(--muted)')}
     <label class="scope-toggle" style="margin-left:auto;" title="Active = positive balance only; All = every account">
       <input type="checkbox" ${matrixShowAll?'checked':''} onchange="toggleMatrixScope(this.checked)">
       <span class="scope-slider"></span>
@@ -712,9 +730,12 @@ function renderBowlerBookieMatrix(){
   if(!rows.length) return header+'<div style="color:var(--muted);text-align:center;padding:30px;font-size:12px;">No accounts match these filters.</div>';
   const cashIcon=matrixCashSort===null?'⇅':matrixCashSort==='asc'?'↑':'↓';
   const cashColor=matrixCashSort===null?'var(--muted)':'var(--purple)';
+  const bonusIcon=matrixBonusSort===null?'⇅':matrixBonusSort==='asc'?'↑':'↓';
+  const bonusColor=matrixBonusSort===null?'var(--muted)':'var(--purple)';
+  const sortBtnStyle='background:none;border:none;cursor:pointer;font:inherit;text-transform:uppercase;letter-spacing:.7px;font-size:10px;font-weight:500;color:var(--muted);display:inline-flex;align-items:center;gap:4px;padding:0;white-space:nowrap;';
   return header+`
   <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
-    <th>BOWLER</th><th>BOOKIE</th><th><button onclick="cycleMatrixCashSort()" title="Sort by cash" style="background:none;border:none;cursor:pointer;font:inherit;text-transform:uppercase;letter-spacing:.7px;font-size:10px;font-weight:500;color:var(--muted);display:inline-flex;align-items:center;gap:4px;padding:0;white-space:nowrap;">CASH <span style="color:${cashColor};font-size:11px;">${cashIcon}</span></button></th><th>BONUS</th><th>P&L</th>
+    <th>BOWLER</th><th>BOOKIE</th><th><button onclick="cycleMatrixCashSort()" title="Sort by cash" style="${sortBtnStyle}">CASH <span style="color:${cashColor};font-size:11px;">${cashIcon}</span></button></th><th><button onclick="cycleMatrixBonusSort()" title="Sort by bonus" style="${sortBtnStyle}">BONUS <span style="color:${bonusColor};font-size:11px;">${bonusIcon}</span></button></th><th>P&L</th>
     <th>DEP</th><th>WIT</th><th>MUG #</th><th>MUG $</th><th>RATIO #</th><th>RATIO $</th>
   </tr></thead><tbody>${rows.map(r=>{
     const rN=r.promoCount>0?r.mugCount/r.promoCount*100:0;
@@ -1015,7 +1036,7 @@ let _sportDDOpen=false;
 function toggleSportDropdown(e){e.stopPropagation();_sportDDOpen=!_sportDDOpen;const dd=document.getElementById('sportDropdown');if(dd)dd.style.display=_sportDDOpen?'block':'none';}
 document.addEventListener('click',function(e){if(_sportDDOpen){const m=document.getElementById('sportMulti');if(!m||!m.contains(e.target)){_sportDDOpen=false;const dd=document.getElementById('sportDropdown');if(dd)dd.style.display='none';}}});
 function setActivity(v){activityFilter=v;recentPage=0;render();}
-function cycleMatrixCashSort(){matrixCashSort=matrixCashSort===null?'asc':matrixCashSort==='asc'?'desc':null;renderPanelTab('matrix');}
+function cycleMatrixCashSort(){matrixCashSort=matrixCashSort===null?'asc':matrixCashSort==='asc'?'desc':null;matrixBonusSort=null;renderPanelTab('matrix');}
 
 loadData();
 </script>
