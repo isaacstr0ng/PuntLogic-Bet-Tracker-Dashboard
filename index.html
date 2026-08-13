@@ -598,6 +598,7 @@ function toggleMatrixStatus(s){matrixStatusFilter=matrixStatusFilter===s?null:s;
 function resetMatrixFilters(){matrixBowlerFilter='All';matrixBookieFilter='All';matrixStatusFilter=null;matrixCashSort=null;matrixBonusSort=null;renderPanelTab('matrix');}
 function cycleMatrixBonusSort(){matrixBonusSort=matrixBonusSort===null?'asc':matrixBonusSort==='asc'?'desc':null;matrixCashSort=null;renderPanelTab('matrix');}
 
+function clearBookieFilters(){bookieFilter.clear();document.getElementById('bookieSelect').value='All';recentPage=0;render();renderPanelTab('bookie');}
 function renderBookmakerSummary(){
   const map={};
   allBets.forEach(b=>{
@@ -608,26 +609,33 @@ function renderBookmakerSummary(){
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
     else{m.cashBal+=b.netCash;if(isStatBet(b)){m.pnl+=b.netCash;m.bets++;}}
   });
-  // Bonus balance comes from the precise bonusMap, aggregated per bookie.
   Object.entries(bonusMap).forEach(([k,v])=>{const bk=k.split('|||')[1];if(map[bk]) map[bk].bonusBal+=v;});
   const rows=Object.entries(map).map(([bk,d])=>({bk,...d})).sort((a,b)=>b.cashBal-a.cashBal);
   if(!rows.length) return '<div style="color:var(--muted);text-align:center;padding:30px;font-size:12px;">No data loaded yet.</div>';
   const tc=rows.reduce((s,r)=>s+r.cashBal,0),tb=rows.reduce((s,r)=>s+r.bonusBal,0);
   const nSel=bookieFilter.size;
-  const clearBtn=nSel>0?`<button onclick="bookieFilter.clear();document.getElementById('bookieSelect').value='All';recentPage=0;render();renderPanelTab('bookie');" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear (${nSel})</button>`:'';
-  return`<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bookmakers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}${clearBtn}</div>
-  <div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to add/remove from dashboard filter</div>
-  <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
-    <th>BOOKMAKER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEP</th><th>WIT</th>
-  </tr></thead><tbody>${rows.map(r=>{const sel=bookieFilter.has(r.bk);return`<tr data-bk="${r.bk}" onclick="toggleBookieFilter(this.dataset.bk)" style="cursor:pointer;${sel?'background:rgba(126,87,194,.15);outline:1px solid rgba(126,87,194,.35);':''}" title="Click to ${sel?'remove':'add'} ${r.bk} filter">
-    <td style="color:${sel?'var(--purple)':'var(--text)'}">${sel?'✓ ':''}<span>${r.bk}</span></td>
-    <td class="${r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim'}">${fmt$(r.cashBal)}</td>
-    <td class="${r.bonusBal>0?'c-purple':'c-dim'}">${fmt$(r.bonusBal)}</td>
-    <td class="${r.pnl>=0?'c-green':'c-red'}">${fmt$(r.pnl)}</td>
-    <td class="c-dim">${r.bets}</td><td class="c-dim">${r.deps}</td><td class="c-dim">${r.wits}</td>
-  </tr>`;}}).join('')}</tbody></table></div>`;
+  const clearBtn=nSel>0?'<button onclick="clearBookieFilters()" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear ('+nSel+')</button>':'';
+  let tbody='';
+  rows.forEach(function(r){
+    const sel=bookieFilter.has(r.bk);
+    const bg=sel?'background:rgba(126,87,194,.15);outline:1px solid rgba(126,87,194,.35);':'';
+    const tc2=sel?'color:var(--purple)':'color:var(--text)';
+    const ck=sel?'✓ ':'';
+    tbody+='<tr data-bk="'+r.bk+'" onclick="toggleBookieFilter(this.dataset.bk)" style="cursor:pointer;'+bg+'" title="Click to '+(sel?'remove':'add')+' '+r.bk+' filter">';
+    tbody+='<td style="'+tc2+'">'+ck+'<span>'+r.bk+'</span></td>';
+    tbody+='<td class="'+(r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim')+'">'+fmt$(r.cashBal)+'</td>';
+    tbody+='<td class="'+(r.bonusBal>0?'c-purple':'c-dim')+'">'+fmt$(r.bonusBal)+'</td>';
+    tbody+='<td class="'+(r.pnl>=0?'c-green':'c-red')+'">'+fmt$(r.pnl)+'</td>';
+    tbody+='<td class="c-dim">'+r.bets+'</td><td class="c-dim">'+r.deps+'</td><td class="c-dim">'+r.wits+'</td></tr>';
+  });
+  return '<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bookmakers — Cash: '+fmt$(tc)+' | Bonus: '+fmt$(tb)+clearBtn+'</div>'
+    +'<div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to toggle as dashboard filter</div>'
+    +'<div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>'
+    +'<th>BOOKMAKER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEP</th><th>WIT</th>'
+    +'</tr></thead><tbody>'+tbody+'</tbody></table></div>';
 }
 
+function clearBowlerFilters(){bowlerFilter.clear();document.getElementById('bowlerSelect').value='All';recentPage=0;render();renderPanelTab('bowler');}
 function renderBowlerSummary(){
   const map={};
   allBets.forEach(b=>{
@@ -638,24 +646,31 @@ function renderBowlerSummary(){
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
     else{m.cashBal+=b.netCash;if(isStatBet(b)){m.pnl+=b.netCash;m.bets++;}}
   });
-  // Bonus balance comes from the precise bonusMap, aggregated per bowler.
   Object.entries(bonusMap).forEach(([k,v])=>{const bw=k.split('|||')[0]||'Unknown';if(map[bw]) map[bw].bonusBal+=v;});
   const rows=Object.entries(map).map(([bw,d])=>({bw,...d})).sort((a,b)=>b.cashBal-a.cashBal);
   if(!rows.length) return '<div style="color:var(--muted);text-align:center;padding:30px;font-size:12px;">No data loaded yet.</div>';
   const tc=rows.reduce((s,r)=>s+r.cashBal,0),tb=rows.reduce((s,r)=>s+r.bonusBal,0);
   const nSel=bowlerFilter.size;
-  const clearBtn=nSel>0?`<button onclick="bowlerFilter.clear();document.getElementById('bowlerSelect').value='All';recentPage=0;render();renderPanelTab('bowler');" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear (${nSel})</button>`:'';
-  return`<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bowlers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}${clearBtn}</div>
-  <div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to add/remove from dashboard filter</div>
-  <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
-    <th>BOWLER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEPS</th><th>WITS</th>
-  </tr></thead><tbody>${rows.map(r=>{const bw=r.bw||'Unknown';const sel=bowlerFilter.has(bw);return`<tr data-bw="${bw}" onclick="toggleBowlerFilter(this.dataset.bw)" style="cursor:pointer;${sel?'background:rgba(167,139,250,.15);outline:1px solid rgba(167,139,250,.35);':''}" title="Click to ${sel?'remove':'add'} ${bw} filter">
-    <td style="color:${sel?'#a78bfa':'var(--text)'}">${sel?'✓ ':''}<span>${bw}</span></td>
-    <td class="${r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim'}">${fmt$(r.cashBal)}</td>
-    <td class="${r.bonusBal>0?'c-purple':'c-dim'}">${fmt$(r.bonusBal)}</td>
-    <td class="${r.pnl>=0?'c-green':'c-red'}">${fmt$(r.pnl)}</td>
-    <td class="c-dim">${r.bets}</td><td class="c-dim">${r.deps}</td><td class="c-dim">${r.wits}</td>
-  </tr>`;}}).join('')}</tbody></table></div>`;
+  const clearBtn=nSel>0?'<button onclick="clearBowlerFilters()" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear ('+nSel+')</button>':'';
+  let tbody='';
+  rows.forEach(function(r){
+    const bw=r.bw||'Unknown';
+    const sel=bowlerFilter.has(bw);
+    const bg=sel?'background:rgba(167,139,250,.15);outline:1px solid rgba(167,139,250,.35);':'';
+    const tc2=sel?'color:#a78bfa':'color:var(--text)';
+    const ck=sel?'✓ ':'';
+    tbody+='<tr data-bw="'+bw+'" onclick="toggleBowlerFilter(this.dataset.bw)" style="cursor:pointer;'+bg+'" title="Click to '+(sel?'remove':'add')+' '+bw+' filter">';
+    tbody+='<td style="'+tc2+'">'+ck+'<span>'+bw+'</span></td>';
+    tbody+='<td class="'+(r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim')+'">'+fmt$(r.cashBal)+'</td>';
+    tbody+='<td class="'+(r.bonusBal>0?'c-purple':'c-dim')+'">'+fmt$(r.bonusBal)+'</td>';
+    tbody+='<td class="'+(r.pnl>=0?'c-green':'c-red')+'">'+fmt$(r.pnl)+'</td>';
+    tbody+='<td class="c-dim">'+r.bets+'</td><td class="c-dim">'+r.deps+'</td><td class="c-dim">'+r.wits+'</td></tr>';
+  });
+  return '<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bowlers — Cash: '+fmt$(tc)+' | Bonus: '+fmt$(tb)+clearBtn+'</div>'
+    +'<div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to toggle as dashboard filter</div>'
+    +'<div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>'
+    +'<th>BOWLER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEPS</th><th>WITS</th>'
+    +'</tr></thead><tbody>'+tbody+'</tbody></table></div>';
 }
 
 function renderBowlerBookieMatrix(){
