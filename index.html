@@ -277,7 +277,7 @@ td:first-child{text-align:left;font-weight:600;color:var(--text);}
     <div class="sc"><div class="sc-lbl">Units Gained</div><div class="sc-val c-purple" id="scUnits">—</div></div>
     <div class="sc"><div class="sc-lbl">Profit / Bet</div><div class="sc-val c-green" id="scPPB">—</div></div>
     <div class="sc"><div class="sc-lbl">W / L</div><div class="sc-val c-dim" id="scWL">—</div></div>
-    <div class="sc"><div class="sc-lbl">Avg Odds</div><div class="sc-val c-purple" id="scAvgOdds">—</div></div>
+    <div class="sc"><div class="sc-lbl">Median Odds</div><div class="sc-val c-purple" id="scAvgOdds">—</div></div>
   </div>
 
   <div class="chart-card">
@@ -295,7 +295,7 @@ td:first-child{text-align:left;font-weight:600;color:var(--text);}
     <div class="tbl-wrap">
       <table>
         <thead><tr>
-          <th>TIPSTER</th><th>TURNOVER</th><th>BETS</th><th>AVG ODDS</th>
+          <th>TIPSTER</th><th>TURNOVER</th><th>BETS</th><th>MEDIAN ODDS</th>
           <th id="thROI">ROI</th><th>UNITS</th><th>PROFIT</th><th>P/BET</th><th>STRIKE</th>
         </tr></thead>
         <tbody id="tblBody"></tbody>
@@ -337,7 +337,7 @@ const STATUS_COLORS = {'warm':'#3fb950','semi-gubbed':'#ff8a80','gubbed':'#ef535
 
 // ─── State ───────────────────────────────────────────────────────
 let allBets=[], allHyp=[], settingsData={}, statusMap={}, bonusMap={};
-let period=7, tipsterFilter='All', activityFilter='All', bowlerFilter='All', sportFilter=new Set(), bookieFilter='All';
+let period=7, tipsterFilter='All', activityFilter='All', bowlerFilter=new Set(), sportFilter=new Set(), bookieFilter=new Set();
 let customStart=null, customEnd=null; // custom date range (when period==='custom')
 let currentPanelTab='bookie';
 let matrixShowAll=false; // Bowler × Bookie: false=active accounts only, true=all accounts
@@ -503,7 +503,7 @@ function parseHyp(rows){
 
 // ─── Filtering & Stats ───────────────────────────────────────────
 function isStatBet(b){return!EXCLUDE_FROM_STATS.has(b.activity.toLowerCase());}
-function filterBets(bets,days,tip,act,bowl='All',sport=new Set(),bk='All'){
+function filterBets(bets,days,tip,act,bowl=new Set(),sport=new Set(),bk=new Set()){
   let lo=null,hi=null;
   if(days==='custom'){lo=customStart;hi=customEnd;}
   else if(days>0){lo=cutoff(days);}
@@ -511,9 +511,9 @@ function filterBets(bets,days,tip,act,bowl='All',sport=new Set(),bk='All'){
     if(lo&&b.date<lo) return false;
     if(hi&&b.date>hi) return false;
     if(tip!=='All'&&b.tipster!==tip) return false;
-    if(bowl!=='All'&&b.bowler!==bowl) return false;
-    if(sport.size>0&&!sport.has(b.sport)) return false;
-    if(bk!=='All'&&b.bookie!==bk) return false;
+    if(bowl instanceof Set?bowl.size>0&&!bowl.has(b.bowler):bowl!=='All'&&b.bowler!==bowl) return false;
+    if(sport instanceof Set?sport.size>0&&!sport.has(b.sport):sport!=='All'&&b.sport!==sport) return false;
+    if(bk instanceof Set?bk.size>0&&!bk.has(b.bookie):bk!=='All'&&b.bookie!==bk) return false;
     if(act!=='All'){
       const al=act.toLowerCase(),bl=b.activity.toLowerCase();
       if(al==='promo'){if(!PROMO_FILTER_ACTS.has(bl)) return false;}
@@ -527,9 +527,10 @@ function calcStats(bets){
   if(!c.length) return{turnover:0,profit:0,roi:0,units:0,bets:0,wins:0,losses:0,avgOdds:0,avgStake:0,ppb:0,strike:0};
   const to=c.reduce((s,b)=>s+b.stake,0),pr=c.reduce((s,b)=>s+b.netCash,0),un=c.reduce((s,b)=>s+b.unitsGained,0);
   const wi=c.filter(b=>b.result==='w'||b.result==='1').length,lo=c.filter(b=>b.result==='l'||b.result==='2').length;
-  const oa=c.filter(b=>b.odds>1),ao=oa.length?oa.reduce((s,b)=>s+b.odds,0)/oa.length:0;
+  const oa=c.filter(b=>b.odds>1).map(b=>b.odds).sort((a,b)=>a-b);
+  const mo=oa.length?oa[Math.floor(oa.length/2)]:0;
   return{turnover:to,profit:pr,roi:to>0?(pr/to)*100:0,units:un,bets:c.length,wins:wi,losses:lo,
-    avgOdds:ao,avgStake:c.length?to/c.length:0,ppb:c.length?pr/c.length:0,strike:(wi+lo)>0?wi/(wi+lo)*100:0};
+    avgOdds:mo,avgStake:c.length?to/c.length:0,ppb:c.length?pr/c.length:0,strike:(wi+lo)>0?wi/(wi+lo)*100:0};
 }
 function getLatestTotalProfit(){
   for(let i=allBets.length-1;i>=0;i--){
@@ -612,16 +613,19 @@ function renderBookmakerSummary(){
   const rows=Object.entries(map).map(([bk,d])=>({bk,...d})).sort((a,b)=>b.cashBal-a.cashBal);
   if(!rows.length) return '<div style="color:var(--muted);text-align:center;padding:30px;font-size:12px;">No data loaded yet.</div>';
   const tc=rows.reduce((s,r)=>s+r.cashBal,0),tb=rows.reduce((s,r)=>s+r.bonusBal,0);
-  return`<div class="panel-section-title">All Bookmakers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}</div>
+  const nSel=bookieFilter.size;
+  const clearBtn=nSel>0?`<button onclick="bookieFilter.clear();document.getElementById('bookieSelect').value='All';recentPage=0;render();renderPanelTab('bookie');" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear (${nSel})</button>`:'';
+  return`<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bookmakers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}${clearBtn}</div>
+  <div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to add/remove from dashboard filter</div>
   <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
     <th>BOOKMAKER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEP</th><th>WIT</th>
-  </tr></thead><tbody>${rows.map(r=>`<tr>
-    <td>${r.bk}</td>
+  </tr></thead><tbody>${rows.map(r=>{const sel=bookieFilter.has(r.bk);return`<tr data-bk="${r.bk}" onclick="toggleBookieFilter(this.dataset.bk)" style="cursor:pointer;${sel?'background:rgba(126,87,194,.15);outline:1px solid rgba(126,87,194,.35);':''}" title="Click to ${sel?'remove':'add'} ${r.bk} filter">
+    <td style="color:${sel?'var(--purple)':'var(--text)'}">${sel?'✓ ':''}<span>${r.bk}</span></td>
     <td class="${r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim'}">${fmt$(r.cashBal)}</td>
     <td class="${r.bonusBal>0?'c-purple':'c-dim'}">${fmt$(r.bonusBal)}</td>
     <td class="${r.pnl>=0?'c-green':'c-red'}">${fmt$(r.pnl)}</td>
     <td class="c-dim">${r.bets}</td><td class="c-dim">${r.deps}</td><td class="c-dim">${r.wits}</td>
-  </tr>`).join('')}</tbody></table></div>`;
+  </tr>`;}}).join('')}</tbody></table></div>`;
 }
 
 function renderBowlerSummary(){
@@ -639,16 +643,19 @@ function renderBowlerSummary(){
   const rows=Object.entries(map).map(([bw,d])=>({bw,...d})).sort((a,b)=>b.cashBal-a.cashBal);
   if(!rows.length) return '<div style="color:var(--muted);text-align:center;padding:30px;font-size:12px;">No data loaded yet.</div>';
   const tc=rows.reduce((s,r)=>s+r.cashBal,0),tb=rows.reduce((s,r)=>s+r.bonusBal,0);
-  return`<div class="panel-section-title">All Bowlers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}</div>
+  const nSel=bowlerFilter.size;
+  const clearBtn=nSel>0?`<button onclick="bowlerFilter.clear();document.getElementById('bowlerSelect').value='All';recentPage=0;render();renderPanelTab('bowler');" style="background:none;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;margin-left:auto;">✕ Clear (${nSel})</button>`:'';
+  return`<div class="panel-section-title" style="display:flex;align-items:center;gap:6px;">All Bowlers — Cash: ${fmt$(tc)} | Bonus: ${fmt$(tb)}${clearBtn}</div>
+  <div style="font-size:10px;color:var(--muted);margin-bottom:8px;">Click a row to add/remove from dashboard filter</div>
   <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
     <th>BOWLER</th><th>CASH BAL</th><th>BONUS BAL</th><th>NET P&L</th><th>BETS</th><th>DEPS</th><th>WITS</th>
-  </tr></thead><tbody>${rows.map(r=>`<tr>
-    <td>${r.bw||'Unknown'}</td>
+  </tr></thead><tbody>${rows.map(r=>{const bw=r.bw||'Unknown';const sel=bowlerFilter.has(bw);return`<tr data-bw="${bw}" onclick="toggleBowlerFilter(this.dataset.bw)" style="cursor:pointer;${sel?'background:rgba(167,139,250,.15);outline:1px solid rgba(167,139,250,.35);':''}" title="Click to ${sel?'remove':'add'} ${bw} filter">
+    <td style="color:${sel?'#a78bfa':'var(--text)'}">${sel?'✓ ':''}<span>${bw}</span></td>
     <td class="${r.cashBal>0?'c-green':r.cashBal<0?'c-red':'c-dim'}">${fmt$(r.cashBal)}</td>
     <td class="${r.bonusBal>0?'c-purple':'c-dim'}">${fmt$(r.bonusBal)}</td>
     <td class="${r.pnl>=0?'c-green':'c-red'}">${fmt$(r.pnl)}</td>
     <td class="c-dim">${r.bets}</td><td class="c-dim">${r.deps}</td><td class="c-dim">${r.wits}</td>
-  </tr>`).join('')}</tbody></table></div>`;
+  </tr>`;}}).join('')}</tbody></table></div>`;
 }
 
 function renderBowlerBookieMatrix(){
@@ -789,9 +796,9 @@ function buildOptions(){
 function updateFilterBar(){
   const bar=document.getElementById('filterBar');
   const pbk=document.getElementById('pillBookie'),pb=document.getElementById('pillBowler'),pt=document.getElementById('pillTipster'),psp=document.getElementById('pillSport'),pa=document.getElementById('pillActivity');
-  bar.classList.toggle('active',bookieFilter!=='All'||bowlerFilter!=='All'||tipsterFilter!=='All'||sportFilter.size>0||activityFilter!=='All');
-  if(bookieFilter!=='All'){pbk.style.display='inline-flex';pbk.textContent='🏠 '+bookieFilter;}else pbk.style.display='none';
-  if(bowlerFilter!=='All'){pb.style.display='inline-flex';pb.textContent='🎳 '+bowlerFilter;}else pb.style.display='none';
+  bar.classList.toggle('active',bookieFilter.size>0||bowlerFilter.size>0||tipsterFilter!=='All'||sportFilter.size>0||activityFilter!=='All');
+  if(bookieFilter.size>0){pbk.style.display='inline-flex';pbk.textContent='🏠 '+[...bookieFilter].join(', ');}else pbk.style.display='none';
+  if(bowlerFilter.size>0){pb.style.display='inline-flex';pb.textContent='🎳 '+[...bowlerFilter].join(', ');}else pb.style.display='none';
   if(tipsterFilter!=='All'){pt.style.display='inline-flex';pt.textContent='👤 '+tipsterFilter;}else pt.style.display='none';
   if(sportFilter.size>0){psp.style.display='inline-flex';psp.textContent='🏆 '+[...sportFilter].join(', ');}else psp.style.display='none';
   if(activityFilter!=='All'){pa.style.display='inline-flex';pa.textContent='🏷 '+activityFilter;}else pa.style.display='none';
@@ -828,7 +835,8 @@ function render(){
   const s=calcStats(forStats);
   setText('heroTurnover',fmt$(s.turnover));setText('heroBets',s.bets);
   setText('heroAvg',fmt$(s.avgStake));setText('heroStrike',fmtP(s.strike));
-  setText('scProfit',fmt$(s.profit));colorEl('scProfit',s.profit);
+  const scP=(period===0&&tipsterFilter==='All'&&activityFilter==='All'&&sportFilter.size===0)?atProfit:s.profit;
+  setText('scProfit',fmt$(scP));colorEl('scProfit',scP);
   // For SNR (Stake-Not-Returned) bonus bets, "ROI" is really the bonus
   // retention/conversion rate (cash extracted ÷ bonus face value) — relabel it.
   const snr=activityFilter==='SNR Bonus';
@@ -929,13 +937,13 @@ function buildRecentFeed(bets,hyp){
     return al==='promo'?PROMO_FILTER_ACTS.has(bl):bl===al;
   };
   const bsrc=isHB?[]:bets.filter(b=>isStatBet(b)&&b.stake>0&&actMatch(b)
-    &&(bowlerFilter==='All'||b.bowler===bowlerFilter)
+    &&(bowlerFilter.size===0||bowlerFilter.has(b.bowler))
     &&(tipsterFilter==='All'||b.tipster===tipsterFilter)
     &&(sportFilter.size===0||sportFilter.has(b.sport))
-    &&(bookieFilter==='All'||b.bookie===bookieFilter));
+    &&(bookieFilter.size===0||bookieFilter.has(b.bookie)));
   // Hyperbot (Promo, no bowler/sport) only shows when nothing narrows it out.
   const actAllowsHyp=activityFilter==='All'||activityFilter.toLowerCase()==='promo';
-  const hsrc=(isHB||(tipsterFilter==='All'&&bowlerFilter==='All'))&&actAllowsHyp&&sportFilter.size===0?hyp:[];
+  const hsrc=(isHB||(tipsterFilter==='All'&&bowlerFilter.size===0))&&actAllowsHyp&&sportFilter.size===0?hyp:[];
   // When a custom date range is active, constrain the feed to that range.
   const inRange=b=>period!=='custom'||(b.date>=customStart&&b.date<=customEnd);
   const all=[...bsrc,...hsrc].filter(inRange).sort((a,b)=>b.date-a.date).slice(0,RECENT_MAX);
@@ -1026,8 +1034,26 @@ function applyCustomRange(){
   document.getElementById('subCustom').textContent=customRangeText();
   render();
 }
-function setBookie(v){bookieFilter=v;recentPage=0;render();}
-function setBowler(v){bowlerFilter=v;recentPage=0;render();}
+function setBookie(v){bookieFilter=v==='All'?new Set():new Set([v]);recentPage=0;render();}
+function setBowler(v){bowlerFilter=v==='All'?new Set():new Set([v]);recentPage=0;render();}
+function toggleBookieFilter(bk){
+  if(bookieFilter.has(bk))bookieFilter.delete(bk);else bookieFilter.add(bk);
+  document.getElementById('bookieSelect').value='All';
+  recentPage=0;render();
+  const body=document.getElementById('panelBody');
+  const st=body?body.scrollTop:0;
+  renderPanelTab('bookie');
+  if(body) body.scrollTop=st;
+}
+function toggleBowlerFilter(bw){
+  if(bowlerFilter.has(bw))bowlerFilter.delete(bw);else bowlerFilter.add(bw);
+  document.getElementById('bowlerSelect').value='All';
+  recentPage=0;render();
+  const body=document.getElementById('panelBody');
+  const st=body?body.scrollTop:0;
+  renderPanelTab('bowler');
+  if(body) body.scrollTop=st;
+}
 function setTipster(v){tipsterFilter=v;recentPage=0;render();}
 function setSport(v){sportFilter=v==='All'?new Set():new Set([v]);recentPage=0;render();}
 function toggleSport(v){if(v==='All'){sportFilter.clear();}else if(sportFilter.has(v)){sportFilter.delete(v);}else{sportFilter.add(v);}updateSportBtn();recentPage=0;render();}
