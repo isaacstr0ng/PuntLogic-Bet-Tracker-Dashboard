@@ -79,7 +79,7 @@ nav{background:var(--bg2);border-bottom:1px solid var(--border);padding:0 24px;h
 .filter-pill.bookie{background:rgba(56,189,248,.15);color:#38bdf8;border:1px solid rgba(56,189,248,.3);}
 .filter-pill.bowler{background:rgba(167,139,250,.15);color:#a78bfa;border:1px solid rgba(167,139,250,.3);}
 .filter-pill.tipster{background:rgba(126,87,194,.15);color:var(--purple);border:1px solid rgba(126,87,194,.3);}
-.filter-pill.sport{background:rgba(240,165,0,.15);color:#f0a500;border:1px solid rgba(240,165,0,.3);}.sport-multi{position:relative;display:inline-block;}.sport-btn{cursor:pointer;text-align:left;}.sport-dropdown{position:absolute;top:calc(100% + 4px);left:0;background:#161b27;border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:6px;z-index:9999;min-width:150px;max-height:240px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.4);}.sport-check-item{display:flex;align-items:center;gap:8px;padding:5px 8px;cursor:pointer;border-radius:5px;font-size:12px;color:#e2e8f0;white-space:nowrap;user-select:none;}.sport-check-item:hover{background:rgba(255,255,255,.06);}.sport-check-item input[type=checkbox]{accent-color:#a78bfa;cursor:pointer;width:13px;height:13px;flex-shrink:0;}
+.filter-pill.sport{background:rgba(240,165,0,.15);color:#f0a500;border:1px solid rgba(240,165,0,.3);}.sport-multi{position:relative;display:inline-block;}.sport-btn{cursor:pointer;text-align:left;}.sport-dropdown{position:absolute;top:calc(100% + 4px);left:0;background:#161b27;border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:6px;z-index:9999;min-width:150px;max-height:240px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.4);}.sport-check-item{display:flex;align-items:center;gap:8px;padding:5px 8px;cursor:pointer;border-radius:5px;font-size:12px;color:#e2e8f0;white-space:nowrap;user-select:none;}.sport-check-item:hover{background:rgba(255,255,255,.06);}.sport-check-item input[type=checkbox]{accent-color:#a78bfa;cursor:pointer;width:13px;height:13px;flex-shrink:0;}.drop-search{position:sticky;top:0;z-index:1;width:100%;box-sizing:border-box;background:#161b27;border:1px solid rgba(255,255,255,.15);color:#e6edf3;padding:6px 8px;border-radius:5px;font-size:12px;font-family:inherit;margin-bottom:6px;}.drop-search:focus{outline:none;border-color:#7E57C2;}.drop-search::placeholder{color:#6b7280;}
 .filter-pill.activity{background:rgba(63,185,80,.15);color:var(--green);border:1px solid rgba(63,185,80,.3);}
 .filter-lbl{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
 .at-banner{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;}
@@ -184,6 +184,7 @@ td:first-child{text-align:left;font-weight:600;color:var(--text);}
   </div>
   <div class="nav-right">
     <span class="updated" id="updatedTime"></span>
+    <button class="summary-btn" id="resetFiltersBtn" onclick="resetAllFilters()" title="Clear all filters">↺ Reset</button>
     <div class="nav-group">
       <span class="nav-label">Bookie</span>
       <div class="sport-multi" id="bookieMulti">
@@ -792,6 +793,17 @@ function renderBowlerBookieMatrix(){
 function mkDrop(dropId,items,filter,toggleFn,allLabel){
   const dd=document.getElementById(dropId);if(!dd)return;
   dd.innerHTML='';
+  var search=document.createElement('input');
+  search.type='text';search.className='drop-search';search.placeholder='Type to search…';search.autocomplete='off';
+  search.addEventListener('click',function(e){e.stopPropagation();});
+  search.addEventListener('input',function(){
+    var q=search.value.trim().toLowerCase();
+    dd.querySelectorAll('.sport-check-item').forEach(function(el){
+      var txt=el.textContent.trim().toLowerCase();
+      el.style.display=(!q||txt.includes(q))?'flex':'none';
+    });
+  });
+  dd.appendChild(search);
   var mkI=function(lbl,val){
     var el=document.createElement('label');el.className='sport-check-item';
     var cb=document.createElement('input');cb.type='checkbox';cb.dataset.val=val;
@@ -1080,6 +1092,14 @@ function toggleDrop(e,id){
   var nowOpen=dd.style.display==='none'||dd.style.display==='';
   dd.style.display=nowOpen?'block':'none';
   _openDrop=nowOpen?dd:null;
+  if(nowOpen){
+    var search=dd.querySelector('.drop-search');
+    if(search){
+      search.value='';
+      dd.querySelectorAll('.sport-check-item').forEach(function(el){el.style.display='flex';});
+      requestAnimationFrame(function(){search.focus();});
+    }
+  }
 }
 document.addEventListener('click',function(e){
   if(!_openDrop)return;
@@ -1098,6 +1118,13 @@ function toggleActivity(v){if(v==='All'){activityFilter.clear();}else if(activit
 function updateActivityBtn(){var btn=document.getElementById('activityBtn');if(!btn)return;btn.textContent=(activityFilter.size===0?'All':[...activityFilter].join(', '))+' ▾';}
 function toggleSport(v){if(v==='All'){sportFilter.clear();}else if(sportFilter.has(v)){sportFilter.delete(v);}else{sportFilter.add(v);}updateSportBtn();refreshDropChk('sportDropdown',sportFilter);recentPage=0;render();}
 function updateSportBtn(){var btn=document.getElementById('sportBtn');if(!btn)return;btn.textContent=(sportFilter.size===0?'All Sports':[...sportFilter].join(', '))+' ▾';}
+function resetAllFilters(){
+  bookieFilter.clear();bowlerFilter.clear();tipsterFilter.clear();sportFilter.clear();activityFilter.clear();
+  updateBookieBtn();updateBowlerBtn();updateTipsterBtn();updateSportBtn();updateActivityBtn();
+  refreshDropChk('bookieDrop',bookieFilter);refreshDropChk('bowlerDrop',bowlerFilter);refreshDropChk('tipsterDrop',tipsterFilter);refreshDropChk('sportDropdown',sportFilter);refreshDropChk('activityDrop',activityFilter);
+  recentPage=0;render();
+  if(document.getElementById('summaryPanel').classList.contains('open')) renderPanelTab(currentPanelTab);
+}
 // ─── Panel row click handlers ─────────────────────────────────────
 function toggleBookieFilter(bk){
   if(bookieFilter.has(bk))bookieFilter.delete(bk);else bookieFilter.add(bk);
