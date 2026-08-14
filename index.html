@@ -864,8 +864,7 @@ function render(){
   const forStats=isHB?hf:[...bf,...hf];
 
   const latestTP=getLatestTotalProfit();
-  const atBets=filterBets(allBets,0,'All','All',bowlerFilter,'All',bookieFilter);
-  const at=calcStats([...atBets,...allHyp]);
+  const at=calcStats([...allBets,...allHyp]);
   const atProfit=latestTP!==null?latestTP:at.profit;
   const atRoi=at.turnover>0?(atProfit/at.turnover)*100:0;
   setText('atProfit',fmt$(atProfit));colorEl('atProfit',atProfit);
@@ -884,7 +883,8 @@ function render(){
   const s=calcStats(forStats);
   setText('heroTurnover',fmt$(s.turnover));setText('heroBets',s.bets);
   setText('heroAvg',fmt$(s.avgStake));setText('heroStrike',fmtP(s.strike));
-  const scP=(period===0&&tipsterFilter.size===0&&activityFilter.size===0&&sportFilter.size===0)?atProfit:s.profit;
+  const noEntityFilters=tipsterFilter.size===0&&activityFilter.size===0&&sportFilter.size===0&&bowlerFilter.size===0&&bookieFilter.size===0;
+  const scP=(period===0&&noEntityFilters)?atProfit:s.profit;
   setText('scProfit',fmt$(scP));colorEl('scProfit',scP);
   // For SNR (Stake-Not-Returned) bonus bets, "ROI" is really the bonus
   // retention/conversion rate (cash extracted ÷ bonus face value) — relabel it.
