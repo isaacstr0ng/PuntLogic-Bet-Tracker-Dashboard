@@ -734,9 +734,10 @@ function renderBowlerBookieMatrix(){
       return'<label class="sport-check-item"><input type="checkbox" data-val="'+v+'" '+(filter.has(v)?'checked':'')+'onchange="'+toggleFn+'(this.dataset.val)"> '+v+'</label>';
     });
     var allChk='<label class="sport-check-item"><input type="checkbox" data-val="All" '+(filter.size===0?'checked':'')+'onchange="'+toggleFn+'(\'All\')"> '+allLabel+'</label>';
+    var searchHtml='<input type="text" class="drop-search" placeholder="Type to search…" autocomplete="off" onclick="event.stopPropagation()" oninput="filterDropItems(this)">';
     return '<div class="sport-multi" style="position:relative;display:inline-block;">'
       +'<button class="nav-select sport-btn" id="'+btnId+'" onclick="toggleDrop(event,\''+ddId+'\')" style="min-width:120px;">'+btnLabel+'</button>'
-      +'<div class="sport-dropdown" id="'+ddId+'" style="display:none;">'+allChk+items2.join('')+'</div>'
+      +'<div class="sport-dropdown" id="'+ddId+'" style="display:none;">'+searchHtml+allChk+items2.join('')+'</div>'
       +'</div>';
   };
   const statusBtn=(label,key,color)=>{
@@ -790,6 +791,14 @@ function renderBowlerBookieMatrix(){
 }
 
 // ─── Dropdowns ───────────────────────────────────────────────────
+function filterDropItems(input){
+  var q=input.value.trim().toLowerCase();
+  var dd=input.parentElement;
+  dd.querySelectorAll('.sport-check-item').forEach(function(el){
+    var txt=el.textContent.trim().toLowerCase();
+    el.style.display=(!q||txt.includes(q))?'flex':'none';
+  });
+}
 function mkDrop(dropId,items,filter,toggleFn,allLabel){
   const dd=document.getElementById(dropId);if(!dd)return;
   dd.innerHTML='';
