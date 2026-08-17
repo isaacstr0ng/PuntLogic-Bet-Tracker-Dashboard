@@ -682,9 +682,9 @@ function renderBowlerBookieMatrix(){
   allBets.forEach(b=>{
     if(!b.bowler||!b.bookie) return;
     const key=`${b.bowler}|||${b.bookie}`;
-    if(!map[key]) map[key]={bowler:b.bowler,bookie:b.bookie,cashBal:0,bonusBal:0,pnl:0,deps:0,wits:0,mugCount:0,mugStake:0,promoCount:0,promoStake:0,status:null,statusDate:null};
+    if(!map[key]) map[key]={bowler:b.bowler,bookie:b.bookie,cashBal:0,bonusBal:0,pnl:0,deps:0,wits:0,mugCount:0,mugStake:0,promoCount:0,promoStake:0,status:null,statusDate:null,firstDepositDate:null};
     const m=map[key],a=b.activity.toLowerCase();
-    if(a==='deposit'){m.deps++;m.cashBal+=b.stake;}
+    if(a==='deposit'){m.deps++;m.cashBal+=b.stake;if(b.date&&(!m.firstDepositDate||b.date<m.firstDepositDate))m.firstDepositDate=b.date;}
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
     else{
       m.cashBal+=b.netCash;
@@ -694,7 +694,7 @@ function renderBowlerBookieMatrix(){
   });
   // Bonus balance comes from the precise bonusMap. Add bonus-only accounts too.
   Object.entries(bonusMap).forEach(([key,v])=>{
-    if(!map[key]){const p=key.split('|||');map[key]={bowler:p[0],bookie:p[1],cashBal:0,bonusBal:0,pnl:0,deps:0,wits:0,mugCount:0,mugStake:0,promoCount:0,promoStake:0,status:null,statusDate:null};}
+    if(!map[key]){const p=key.split('|||');map[key]={bowler:p[0],bookie:p[1],cashBal:0,bonusBal:0,pnl:0,deps:0,wits:0,mugCount:0,mugStake:0,promoCount:0,promoStake:0,status:null,statusDate:null,firstDepositDate:null};}
     map[key].bonusBal=v;
   });
   // Active-only mode shows accounts with a positive balance (rounded to cent).
@@ -771,11 +771,12 @@ function renderBowlerBookieMatrix(){
   return header+`
   <div class="panel-tbl-wrap"><table class="panel-tbl"><thead><tr>
     <th>BOWLER</th><th>BOOKIE</th><th><button onclick="cycleMatrixCashSort()" title="Sort by cash" style="${sortBtnStyle}">CASH <span style="color:${cashColor};font-size:11px;">${cashIcon}</span></button></th><th><button onclick="cycleMatrixBonusSort()" title="Sort by bonus" style="${sortBtnStyle}">BONUS <span style="color:${bonusColor};font-size:11px;">${bonusIcon}</span></button></th><th>P&L</th>
-    <th>DEP</th><th>WIT</th><th>MUG #</th><th>MUG $</th><th>RATIO #</th><th>RATIO $</th>
+    <th>DEP</th><th>WIT</th><th>MUG #</th><th>MUG $</th><th>RATIO #</th><th>RATIO $</th><th>1ST DEPO (WEEKS)</th>
   </tr></thead><tbody>${rows.map(r=>{
     const rN=r.promoCount>0?r.mugCount/r.promoCount*100:0;
     const rD=r.promoStake>0?r.mugStake/r.promoStake*100:0;
     const nc=r.status?STATUS_COLORS[r.status]:'var(--text)';
+    const weeksSinceDep=r.firstDepositDate?Math.floor((Date.now()-r.firstDepositDate.getTime())/(7*24*3600*1000)):null;
     return`<tr>
       <td style="color:${nc};font-weight:600;">${r.bowler}</td>
       <td style="color:${nc};font-weight:500;">${r.bookie}</td>
@@ -786,6 +787,7 @@ function renderBowlerBookieMatrix(){
       <td class="c-dim">${r.mugCount}</td><td class="c-dim">${fmt$(r.mugStake)}</td>
       <td><div class="pct-bar"><div class="pct-bar-track"><div class="pct-bar-fill" style="width:${Math.min(rN,100)}%"></div></div><span style="font-size:10px;color:var(--purple);min-width:32px;">${rN.toFixed(0)}%</span></div></td>
       <td><div class="pct-bar"><div class="pct-bar-track"><div class="pct-bar-fill" style="width:${Math.min(rD,100)}%"></div></div><span style="font-size:10px;color:var(--purple);min-width:32px;">${rD.toFixed(0)}%</span></div></td>
+      <td class="c-dim">${weeksSinceDep!==null?weeksSinceDep:'—'}</td>
     </tr>`;
   }).join('')}</tbody></table></div>`;
 }
