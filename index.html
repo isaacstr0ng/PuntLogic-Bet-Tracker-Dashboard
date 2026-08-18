@@ -332,6 +332,10 @@ const ACCOUNT_ACTS = new Set(['deposit','withdrawal','adjustment','bonus credit'
 const PROMO_FILTER_ACTS = new Set(['promo','qualifying']);
 const EXCLUDE_FROM_STATS = new Set(['deposit','withdrawal','bonus credit','adjustment','warm','limited','gubbed','semi-gubbed']);
 const STATUS_COLORS = {'warm':'#3fb950','semi-gubbed':'#ff8a80','gubbed':'#ef5350','limited':'#b71c1c'};
+// "Amused" is a synthetic bookie-group filter, not a real BOOKIE value in the sheet —
+// selecting it should match any bet placed with one of the bookies it owns.
+const AMUSED_BOOKIES = new Set(['betnation','bigbet','pulsebet','noisy','betdeluxe','surge','yesbet','mightybet','betjet']);
+function bookieMatchesVal(bookie,val){return val==='Amused'?AMUSED_BOOKIES.has((bookie||'').toLowerCase()):bookie===val;}
 
 // ─── State ───────────────────────────────────────────────────────
 let allBets=[], allHyp=[], settingsData={}, statusMap={}, bonusMap={};
@@ -511,7 +515,9 @@ function filterBets(bets,days,tip,act,bowl=new Set(),sport=new Set(),bk=new Set(
     if(tip instanceof Set?tip.size>0&&!tip.has(b.tipster):tip!=='All'&&b.tipster!==tip) return false;
     if(bowl instanceof Set?bowl.size>0&&!bowl.has(b.bowler):bowl!=='All'&&b.bowler!==bowl) return false;
     if(sport instanceof Set?sport.size>0&&!sport.has(b.sport):sport!=='All'&&b.sport!==sport) return false;
-    if(bk instanceof Set?bk.size>0&&!bk.has(b.bookie):bk!=='All'&&b.bookie!==bk) return false;
+    if(bk instanceof Set){
+      if(bk.size>0&&![...bk].some(function(f){return bookieMatchesVal(b.bookie,f);})) return false;
+    } else if(bk!=='All'&&!bookieMatchesVal(b.bookie,bk)) return false;
     if(act instanceof Set){
       if(act.size>0){
         const bl=b.activity.toLowerCase();
@@ -718,10 +724,11 @@ function renderBowlerBookieMatrix(){
   rows.forEach(r=>{const sm=statusMap[`${r.bowler}|||${r.bookie}`];if(sm) r.status=sm.status;});
   // In-tab Bowler / Bookmaker filters (options drawn from the full account universe).
   const allBowlers=[...new Set(Object.values(map).map(m=>m.bowler))].filter(Boolean).sort();
-  const allBookies=[...new Set(Object.values(map).map(m=>m.bookie))].filter(Boolean).sort();
+  const allBookies=[...new Set(Object.values(map).map(m=>m.bookie))].filter(Boolean);
+  allBookies.push('Amused');allBookies.sort();
   rows=rows.filter(r=>{
     if(matrixBowlerFilter.size>0&&!matrixBowlerFilter.has(r.bowler)) return false;
-    if(matrixBookieFilter.size>0&&!matrixBookieFilter.has(r.bookie)) return false;
+    if(matrixBookieFilter.size>0&&![...matrixBookieFilter].some(function(f){return bookieMatchesVal(r.bookie,f);})) return false;
     if(matrixStatusFilter!==null){
       if(matrixStatusFilter==='none'&&r.status!==null) return false;
       if(matrixStatusFilter!=='none'&&r.status!==matrixStatusFilter) return false;
@@ -844,7 +851,8 @@ function buildOptions(){
   var sports=sSports.length?sSports:[...new Set(allBets.map(b=>b.sport))].filter(Boolean).sort();
   mkDrop('sportDropdown',sports,sportFilter,toggleSport,'All Sports');updateSportBtn();
 
-  var bookies=[...new Set(allBets.map(b=>b.bookie))].filter(Boolean).sort();
+  var bookies=[...new Set(allBets.map(b=>b.bookie))].filter(Boolean);
+  bookies.push('Amused');bookies.sort();
   mkDrop('bookieDrop',bookies,bookieFilter,toggleBookie,'All Bookies');updateBookieBtn();
 
   var acts=['Non Promo','Promo','Qualifying','Mug','Arb','Middle','SNR Bonus'];
