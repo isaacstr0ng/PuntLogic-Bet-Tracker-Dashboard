@@ -329,7 +329,7 @@ const HYP_URL = null;
 
 // ─── Activity Classification ──────────────────────────────────────
 const ACCOUNT_ACTS = new Set(['deposit','withdrawal','adjustment','bonus credit','warm','limited','gubbed','semi-gubbed']);
-const PROMO_FILTER_ACTS = new Set(['promo','qualifying']);
+const PROMO_FILTER_ACTS = new Set(['promo','2nd/3rd cash back','2nd cash back']);
 const EXCLUDE_FROM_STATS = new Set(['deposit','withdrawal','bonus credit','adjustment','warm','limited','gubbed','semi-gubbed']);
 const STATUS_COLORS = {'warm':'#3fb950','semi-gubbed':'#ff8a80','gubbed':'#ef5350','limited':'#b71c1c'};
 // "Amused" is a synthetic bookie-group filter, not a real BOOKIE value in the sheet —
@@ -464,7 +464,7 @@ function parseStatuses(rows){
 // "Bonus Bal Δ" column. We recompute the true bonus balance per bowler+bookie
 // straight from the full-precision STAKE column, mirroring the sheet's own rule:
 //   Bonus Credit            → + stake (signed; negatives write bonus off)
-//   any settled SNR Bonus   → − stake (W / L / Bonus / 1 / 2; voids = 0)
+//   any settled Bonus Bet   → − stake (W / L / Bonus / 1 / 2; voids = 0)
 //   result "Bonus" (a won
 //     bonus, non-deposit)   → + stake
 // Kept separate from allBets so it never touches the P&L stat pipeline.
@@ -481,7 +481,7 @@ function parseBonusBalances(rows){
     let d=0;
     if(act==='bonus credit') d=stake;
     else if(act==='deposit'||act==='withdrawal') d=0;
-    else if(act==='snr bonus') d=BONUS_SETTLED.has(res)?-stake:0;
+    else if(act==='bonus bet') d=BONUS_SETTLED.has(res)?-stake:0;
     else if(res==='bonus') d=stake;
     if(!d) return;
     const key=`${bowler}|||${bookie}`;
@@ -855,7 +855,7 @@ function buildOptions(){
   bookies.push('Amused');bookies.sort();
   mkDrop('bookieDrop',bookies,bookieFilter,toggleBookie,'All Bookies');updateBookieBtn();
 
-  var acts=['Non Promo','Promo','Qualifying','Mug','Arb','Middle','SNR Bonus'];
+  var acts=['Non Promo','Promo','2nd/3rd Cash Back','2nd Cash Back','Mug','Arb','Middle','Bonus Bet'];
   mkDrop('activityDrop',acts,activityFilter,toggleActivity,'All');updateActivityBtn();
 }
 
@@ -905,9 +905,9 @@ function render(){
   const noEntityFilters=tipsterFilter.size===0&&activityFilter.size===0&&sportFilter.size===0&&bowlerFilter.size===0&&bookieFilter.size===0;
   const scP=(period===0&&noEntityFilters)?atProfit:s.profit;
   setText('scProfit',fmt$(scP));colorEl('scProfit',scP);
-  // For SNR (Stake-Not-Returned) bonus bets, "ROI" is really the bonus
+  // For Bonus Bet (Stake-Not-Returned) bets, "ROI" is really the bonus
   // retention/conversion rate (cash extracted ÷ bonus face value) — relabel it.
-  const snr=activityFilter.size===1&&activityFilter.has('SNR Bonus');
+  const snr=activityFilter.size===1&&activityFilter.has('Bonus Bet');
   setText('scROIlbl',snr?'Retention':'ROI');
   setText('thROI',snr?'RETENTION':'ROI');
   setText('scROI',fmtP(s.roi));colorEl('scROI',s.roi);
@@ -917,7 +917,7 @@ function render(){
   setText('scAvgOdds',s.avgOdds>1?s.avgOdds.toFixed(2)+'x':'—');
   setText('tblTitle','Tipster Breakdown — '+tlbl);
   drawChart(bf,hf);
-  buildMonthly([...filterBets(allBets,0,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter),...(showHyp?hf:[])]);
+  buildMonthly([...filterBets(allBets,0,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter),...(showHyp?hf:[])],noEntityFilters);
   buildTable(bf,hf);
   buildRecentFeed(allBets,allHyp);
 }
@@ -957,18 +957,46 @@ function se(t){return document.createElementNS('http://www.w3.org/2000/svg',t);}
 function sa(el,a){Object.entries(a).forEach(([k,v])=>el.setAttribute(k,v));}
 
 // ─── Monthly Grid ─────────────────────────────────────────────────
-function buildMonthly(bets){
+// Monthly tiles don't need cent-level precision — round to whole dollars
+// (still abbreviated to "k" above $1,000) so tiles like -$428.00 read as -$428.
+function fmtMonthVal(n){
+  if(isNaN(n)) return'—';
+  const r=Math.round(n*100)/100,a=Math.abs(r),sign=r<0?'-':'';
+  if(a>=1000) return sign+'$'+(a/1000).toFixed(1)+'k';
+  return sign+'$'+Math.round(a).toLocaleString('en-AU');
+}
+function buildMonthly(bets,useLedger){
   const grid=document.getElementById('monthlyGrid');grid.innerHTML='';
   const mm={};
-  bets.filter(b=>isStatBet(b)&&!b.pending).forEach(b=>{
-    if(!b.date)return;const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
-    mm[key]=(mm[key]||0)+b.netCash;
-  });
+  if(useLedger){
+    // No entity filters active: use the sheet's cumulative TOTAL PROFIT ledger
+    // (last non-zero value per month, differenced) instead of summing NET CASH —
+    // matches the "All-Time Profit" rule and avoids drift from rounding/bonus
+    // accounting quirks that a raw per-row sum picks up over time.
+    let lastTP=null;
+    allBets.forEach(b=>{
+      if(!b.date) return;
+      if(b.totalProfit!==0) lastTP=b.totalProfit;
+      const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
+      mm[key]=lastTP;
+    });
+    const keys=Object.keys(mm).sort();
+    let prev=0;
+    keys.forEach(k=>{
+      const cur=mm[k]!==null?mm[k]:prev;
+      mm[k]=cur-prev;
+      prev=cur;
+    });
+  } else {
+    bets.filter(b=>isStatBet(b)&&!b.pending).forEach(b=>{
+      if(!b.date)return;const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
+      mm[key]=(mm[key]||0)+b.netCash;
+    });
+  }
   Object.entries(mm).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([key,val])=>{
     const[yr,mo]=key.split('-');const label=new Date(+yr,+mo-1,1).toLocaleDateString('en-AU',{month:'short',year:'2-digit'});
     const cell=document.createElement('div');cell.className='month-cell '+(val>=0?'pos':'neg');
-    const display=Math.abs(val)>=1000?'$'+(val/1000).toFixed(1)+'k':fmt$(val);
-    cell.innerHTML=`<div class="month-name">${label}</div><div class="month-val">${display}</div>`;
+    cell.innerHTML=`<div class="month-name">${label}</div><div class="month-val">${fmtMonthVal(val)}</div>`;
     grid.appendChild(cell);
   });
 }
@@ -1014,7 +1042,10 @@ function buildRecentFeed(bets,hyp){
   const hsrc=(isHB||(tipsterFilter.size===0&&bowlerFilter.size===0))&&actAllowsHyp&&sportFilter.size===0?hyp:[];
   // When a custom date range is active, constrain the feed to that range.
   const inRange=b=>period!=='custom'||(b.date>=customStart&&b.date<=customEnd);
-  const all=[...bsrc,...hsrc].filter(inRange).sort((a,b)=>b.date-a.date).slice(0,RECENT_MAX);
+  const all=[...bsrc,...hsrc].filter(inRange).sort((a,b)=>{
+    if(a.pending!==b.pending) return a.pending?-1:1;
+    return b.date-a.date;
+  }).slice(0,RECENT_MAX);
   if(!all.length){tbody.innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">No bets yet</td></tr>';if(pager)pager.innerHTML='';return;}
   const totalPages=Math.ceil(all.length/RECENT_PER_PAGE);
   recentPage=Math.max(0,Math.min(recentPage,totalPages-1));
@@ -1025,7 +1056,7 @@ function buildRecentFeed(bets,hyp){
     const sel=(b._raw&&(b._raw['SELECTION']||b._raw['Selection']))||'—';
     const bk=(b._raw&&(b._raw['BOOKIE']||b._raw['Bookie']))||b.bookie||'—';
     const al=b.activity.toLowerCase();
-    const ac=al==='promo'||al==='qualifying'?'rgba(167,139,250,.15);color:#a78bfa':al==='mug'?'rgba(240,165,0,.15);color:#f0a500':'rgba(63,185,80,.15);color:#3fb950';
+    const ac=al==='promo'||al==='2nd/3rd cash back'||al==='2nd cash back'?'rgba(167,139,250,.15);color:#a78bfa':al==='mug'?'rgba(240,165,0,.15);color:#f0a500':'rgba(63,185,80,.15);color:#3fb950';
     let rh;
     if(b.pending) rh='<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;background:rgba(240,165,0,.15);color:#f0a500;">⏳</span>';
     else if(isWin) rh='<span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;background:rgba(63,185,80,.15);color:var(--green);">W</span>';
