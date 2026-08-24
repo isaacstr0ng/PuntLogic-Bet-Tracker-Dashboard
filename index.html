@@ -874,13 +874,16 @@ function updateFilterBar(){
 // ─── Main Render ─────────────────────────────────────────────────
 function render(){
   updateFilterBar();
-  const isHB=tipsterFilter.size===1&&tipsterFilter.has('Hyperbot');
-  const bf=isHB?[]:filterBets(allBets,period,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter);
+  // "Hyperbot" is a real TIPSTER value recorded directly in the bet tracker
+  // (allBets) — it must be filtered the same way as any other tipster, never
+  // diverted away from allBets. The separate allHyp/HYP_URL feed is a legacy,
+  // currently-unused secondary source that merges in on top when applicable.
+  const bf=filterBets(allBets,period,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter);
   const showHyp=tipsterFilter.size===0||tipsterFilter.has('Hyperbot');
   const hfRaw=showHyp?filterBets(allHyp,period,new Set(),activityFilter,new Set(),sportFilter):[];
   const actHasPromo=activityFilter.size===0||[...activityFilter].some(function(a){return a.toLowerCase()==='promo';});
   const hf=actHasPromo?hfRaw:[];
-  const forStats=isHB?hf:[...bf,...hf];
+  const forStats=[...bf,...hf];
 
   const latestTP=getLatestTotalProfit();
   const at=calcStats([...allBets,...allHyp]);
@@ -1025,21 +1028,21 @@ function buildTable(bets,hyp){
 function buildRecentFeed(bets,hyp){
   const tbody=document.getElementById('recentBody');tbody.innerHTML='';
   const pager=document.getElementById('recentPager');
-  // Respect the selected Bowler / Tipster / Bet Type filters.
-  const isHB=tipsterFilter.size===1&&tipsterFilter.has('Hyperbot');
+  // Respect the selected Bowler / Tipster / Bet Type filters. "Hyperbot" is a
+  // real TIPSTER value in allBets — it must never be diverted away from it.
   const actMatch=b=>{
     if(activityFilter.size===0) return true;
     const bl=b.activity.toLowerCase();
     return[...activityFilter].some(function(a){const al=a.toLowerCase();return al==='promo'?PROMO_FILTER_ACTS.has(bl):bl===al;});
   };
-  const bsrc=isHB?[]:bets.filter(b=>isStatBet(b)&&b.stake>0&&actMatch(b)
+  const bsrc=bets.filter(b=>isStatBet(b)&&b.stake>0&&actMatch(b)
     &&(bowlerFilter.size===0||bowlerFilter.has(b.bowler))
     &&(tipsterFilter.size===0||tipsterFilter.has(b.tipster))
     &&(sportFilter.size===0||sportFilter.has(b.sport))
     &&(bookieFilter.size===0||bookieFilter.has(b.bookie)));
-  // Hyperbot (Promo, no bowler/sport) only shows when nothing narrows it out.
+  // Legacy secondary Hyperbot feed (Promo, no bowler/sport) only shows when nothing narrows it out.
   const actAllowsHyp=activityFilter.size===0||[...activityFilter].some(function(a){return a.toLowerCase()==='promo';});
-  const hsrc=(isHB||(tipsterFilter.size===0&&bowlerFilter.size===0))&&actAllowsHyp&&sportFilter.size===0?hyp:[];
+  const hsrc=((tipsterFilter.size===1&&tipsterFilter.has('Hyperbot'))||(tipsterFilter.size===0&&bowlerFilter.size===0))&&actAllowsHyp&&sportFilter.size===0?hyp:[];
   // When a custom date range is active, constrain the feed to that range.
   const inRange=b=>period!=='custom'||(b.date>=customStart&&b.date<=customEnd);
   const all=[...bsrc,...hsrc].filter(inRange).sort((a,b)=>{
