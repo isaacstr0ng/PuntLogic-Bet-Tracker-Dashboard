@@ -956,7 +956,7 @@ function drawChart(bets,hyp){
   const xt=Math.min(6,pts.length);
   const spansYears=pts[0].d.getFullYear()!==pts[pts.length-1].d.getFullYear();
   const dateFmt=spansYears?{day:'numeric',month:'short',year:'2-digit'}:{day:'numeric',month:'short'};
-  for(let i=0;i<xt;i++){const idx=Math.floor(i*(pts.length-1)/(xt-1));const p=pts[idx];const lb=se('text');sa(lb,{x:px(p.d),y:H-4,fill:'#6b7280','font-size':9,'text-anchor':'middle'});lb.textContent=p.d.toLocaleDateString('en-AU',dateFmt);svg.appendChild(lb);}
+  for(let i=0;i<xt;i++){const idx=xt<2?0:Math.floor(i*(pts.length-1)/(xt-1));const p=pts[idx];const lb=se('text');sa(lb,{x:px(p.d),y:H-4,fill:'#6b7280','font-size':9,'text-anchor':'middle'});lb.textContent=p.d.toLocaleDateString('en-AU',dateFmt);svg.appendChild(lb);}
 }
 function se(t){return document.createElementNS('http://www.w3.org/2000/svg',t);}
 function sa(el,a){Object.entries(a).forEach(([k,v])=>el.setAttribute(k,v));}
