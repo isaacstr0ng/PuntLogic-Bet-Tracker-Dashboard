@@ -329,7 +329,13 @@ const HYP_URL = null;
 
 // ─── Activity Classification ──────────────────────────────────────
 const ACCOUNT_ACTS = new Set(['deposit','withdrawal','adjustment','bonus credit','warm','limited','gubbed','semi-gubbed']);
-const PROMO_FILTER_ACTS = new Set(['promo','2nd/3rd cash back','2nd cash back']);
+// Bet Type dropdown. Every row belongs to exactly ONE of these categories, so
+// any combination of types = the sum of each type alone (no double counting).
+// "Other" catches any bet activity not named here (e.g. Middle, Stake Back, boosts).
+const BET_TYPE_OPTIONS = ['Non Promo','Promo','2nd/3rd Cash Back','2nd Cash Back','Mug','Arb','Bonus Bet','Adjustment','Other'];
+const NAMED_BET_TYPES = new Set(BET_TYPE_OPTIONS.filter(t=>t!=='Other').map(t=>t.toLowerCase()));
+function betTypeOf(b){const a=(b.activity||'').toLowerCase();return NAMED_BET_TYPES.has(a)?a:'other';}
+function matchesBetType(b,sel){if(!sel||sel.size===0) return true;const t=betTypeOf(b);return[...sel].some(s=>s.toLowerCase()===t);}
 const EXCLUDE_FROM_STATS = new Set(['deposit','withdrawal','bonus credit','adjustment','warm','limited','gubbed','semi-gubbed']);
 const STATUS_COLORS = {'warm':'#3fb950','semi-gubbed':'#ff8a80','gubbed':'#ef5350','limited':'#b71c1c'};
 // "Amused" is a synthetic bookie-group filter, not a real BOOKIE value in the sheet —
@@ -521,28 +527,27 @@ function filterBets(bets,days,tip,act,bowl=new Set(),sport=new Set(),bk=new Set(
       if(bk.size>0&&![...bk].some(function(f){return bookieMatchesVal(b.bookie,f);})) return false;
     } else if(bk!=='All'&&!bookieMatchesVal(b.bookie,bk)) return false;
     if(act instanceof Set){
-      if(act.size>0){
-        const bl=b.activity.toLowerCase();
-        const ok=[...act].some(function(a){const al=a.toLowerCase();return al==='promo'?PROMO_FILTER_ACTS.has(bl):bl===al;});
-        if(!ok) return false;
-      }
-    } else if(act!=='All'){
-      const al=act.toLowerCase(),bl=b.activity.toLowerCase();
-      if(al==='promo'){if(!PROMO_FILTER_ACTS.has(bl)) return false;}
-      else{if(bl!==al) return false;}
-    }
+      if(!matchesBetType(b,act)) return false;
+    } else if(act!=='All'&&!matchesBetType(b,new Set([act]))) return false;
     return true;
   });
 }
+// Adjustment rows correct a balance for an unrecorded result: they count as
+// PROFIT (cards, chart, Monthly P&L, profit/bet) but are not bets — $0 turnover,
+// no W/L. isStatBet() still excludes them (bet counts); panel NET P&L uses isProfitRow().
+function isAdjustment(b){return b.activity.toLowerCase()==='adjustment';}
+function isProfitRow(b){return isStatBet(b)||isAdjustment(b);}
 function calcStats(bets){
   const c=bets.filter(isStatBet);
-  if(!c.length) return{turnover:0,profit:0,roi:0,units:0,bets:0,wins:0,losses:0,avgOdds:0,avgStake:0,ppb:0,strike:0};
-  const to=c.reduce((s,b)=>s+b.stake,0),pr=c.reduce((s,b)=>s+b.netCash,0),un=c.reduce((s,b)=>s+b.unitsGained,0);
+  const adjProfit=bets.filter(isAdjustment).reduce((s,b)=>s+b.netCash,0);
+  if(!c.length&&!adjProfit) return{turnover:0,profit:0,roi:0,units:0,bets:0,wins:0,losses:0,avgOdds:0,avgStake:0,ppb:0,strike:0};
+  const to=c.reduce((s,b)=>s+b.stake,0),pr=c.reduce((s,b)=>s+b.netCash,0)+adjProfit,un=c.reduce((s,b)=>s+b.unitsGained,0);
   const wi=c.filter(b=>b.result==='w'||b.result==='1').length,lo=c.filter(b=>b.result==='l'||b.result==='2').length;
   const oa=c.filter(b=>b.odds>1).map(b=>b.odds).sort((a,b)=>a-b);
   const mo=oa.length?oa[Math.floor(oa.length/2)]:0;
-  return{turnover:to,profit:pr,roi:to>0?(pr/to)*100:0,units:un,bets:c.length,wins:wi,losses:lo,
-    avgOdds:mo,avgStake:c.length?to/c.length:0,ppb:c.length?pr/c.length:0,strike:(wi+lo)>0?wi/(wi+lo)*100:0};
+  // NaN displays as "—" (e.g. Adjustment selected alone: profit but no turnover/bets)
+  return{turnover:to,profit:pr,roi:to>0?(pr/to)*100:NaN,units:un,bets:c.length,wins:wi,losses:lo,
+    avgOdds:mo,avgStake:c.length?to/c.length:0,ppb:c.length?pr/c.length:NaN,strike:(wi+lo)>0?wi/(wi+lo)*100:0};
 }
 function getLatestTotalProfit(){
   for(let i=allBets.length-1;i>=0;i--){
@@ -619,7 +624,7 @@ function renderBookmakerSummary(){
     const m=map[b.bookie],a=b.activity.toLowerCase();
     if(a==='deposit'){m.deps++;m.cashBal+=b.stake;}
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
-    else{m.cashBal+=b.netCash;if(isStatBet(b)){m.pnl+=b.netCash;m.bets++;}}
+    else{m.cashBal+=b.netCash;if(isProfitRow(b))m.pnl+=b.netCash;if(isStatBet(b))m.bets++;}
   });
   Object.entries(bonusMap).forEach(([k,v])=>{const bk=k.split('|||')[1];if(map[bk]) map[bk].bonusBal+=v;});
   const rows=Object.entries(map).map(([bk,d])=>({bk,...d})).sort((a,b)=>b.cashBal-a.cashBal);
@@ -656,7 +661,7 @@ function renderBowlerSummary(){
     const m=map[key],a=b.activity.toLowerCase();
     if(a==='deposit'){m.deps++;m.cashBal+=b.stake;}
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
-    else{m.cashBal+=b.netCash;if(isStatBet(b)){m.pnl+=b.netCash;m.bets++;}}
+    else{m.cashBal+=b.netCash;if(isProfitRow(b))m.pnl+=b.netCash;if(isStatBet(b))m.bets++;}
   });
   Object.entries(bonusMap).forEach(([k,v])=>{const bw=k.split('|||')[0]||'Unknown';if(map[bw]) map[bw].bonusBal+=v;});
   const rows=Object.entries(map).map(([bw,d])=>({bw,...d})).sort((a,b)=>b.cashBal-a.cashBal);
@@ -696,7 +701,7 @@ function renderBowlerBookieMatrix(){
     else if(a==='withdrawal'){m.wits++;m.cashBal-=b.stake;}
     else{
       m.cashBal+=b.netCash;
-      if(isStatBet(b)) m.pnl+=b.netCash;
+      if(isProfitRow(b)) m.pnl+=b.netCash;
       if(!ACCOUNT_ACTS.has(a)){m.promoCount++;m.promoStake+=b.stake;if(a==='mug'){m.mugCount++;m.mugStake+=b.stake;}}
     }
   });
@@ -857,8 +862,7 @@ function buildOptions(){
   bookies.push('Amused');bookies.sort();
   mkDrop('bookieDrop',bookies,bookieFilter,toggleBookie,'All Bookies');updateBookieBtn();
 
-  var acts=['Non Promo','Promo','2nd/3rd Cash Back','2nd Cash Back','Mug','Arb','Middle','Bonus Bet'];
-  mkDrop('activityDrop',acts,activityFilter,toggleActivity,'All');updateActivityBtn();
+  mkDrop('activityDrop',BET_TYPE_OPTIONS,activityFilter,toggleActivity,'All');updateActivityBtn();
 }
 
 // ─── Filter Pill ─────────────────────────────────────────────────
@@ -887,10 +891,9 @@ function render(){
   const hf=actHasPromo?hfRaw:[];
   const forStats=[...bf,...hf];
 
-  const latestTP=getLatestTotalProfit();
+  // All Time cards use exactly the same rows and profit rule as the main panel.
   const at=calcStats([...allBets,...allHyp]);
-  const atProfit=latestTP!==null?latestTP:at.profit;
-  const atRoi=at.turnover>0?(atProfit/at.turnover)*100:0;
+  const atProfit=at.profit,atRoi=at.roi;
   setText('atProfit',fmt$(atProfit));colorEl('atProfit',atProfit);
   setText('atROI',fmtP(atRoi));colorEl('atROI',atRoi);
   setText('atTurnover',fmt$(at.turnover));
@@ -907,8 +910,7 @@ function render(){
   const s=calcStats(forStats);
   setText('heroTurnover',fmt$(s.turnover));setText('heroBets',s.bets);
   setText('heroAvg',fmt$(s.avgStake));setText('heroStrike',fmtP(s.strike));
-  const noEntityFilters=tipsterFilter.size===0&&activityFilter.size===0&&sportFilter.size===0&&bowlerFilter.size===0&&bookieFilter.size===0;
-  const scP=(period===0&&noEntityFilters)?atProfit:s.profit;
+  const scP=s.profit;
   setText('scProfit',fmt$(scP));colorEl('scProfit',scP);
   // For Bonus Bet (Stake-Not-Returned) bets, "ROI" is really the bonus
   // retention/conversion rate (cash extracted ÷ bonus face value) — relabel it.
@@ -922,7 +924,7 @@ function render(){
   setText('scAvgOdds',s.avgOdds>1?s.avgOdds.toFixed(2)+'x':'—');
   setText('tblTitle','Tipster Breakdown — '+tlbl);
   drawChart(bf,hf);
-  buildMonthly([...filterBets(allBets,0,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter),...(showHyp?hf:[])],noEntityFilters);
+  buildMonthly([...filterBets(allBets,0,tipsterFilter,activityFilter,bowlerFilter,sportFilter,bookieFilter),...(showHyp?hf:[])]);
   buildTable(bf,hf);
   buildRecentFeed(allBets,allHyp);
 }
@@ -935,7 +937,7 @@ function periodLabel(l){
 
 // ─── Chart ───────────────────────────────────────────────────────
 function drawChart(bets,hyp){
-  const all=[...bets,...hyp].filter(b=>b.date&&isStatBet(b)&&!b.pending).sort((a,b)=>a.date-b.date);
+  const all=[...bets,...hyp].filter(b=>b.date&&isProfitRow(b)&&!b.pending).sort((a,b)=>a.date-b.date);
   const svg=document.getElementById('chartSvg');svg.innerHTML='';
   const W=800,H=200,PL=60,PR=10,PT=10,PB=28,cW=W-PL-PR,cH=H-PT-PB;
   if(all.length<2){const t=se('text');sa(t,{x:400,y:100,fill:'#6b7280','font-size':12,'text-anchor':'middle'});t.textContent='No data for this period';svg.appendChild(t);return;}
@@ -970,34 +972,14 @@ function fmtMonthVal(n){
   if(a>=1000) return sign+'$'+(a/1000).toFixed(1)+'k';
   return sign+'$'+Math.round(a).toLocaleString('en-AU');
 }
-function buildMonthly(bets,useLedger){
+function buildMonthly(bets){
   const grid=document.getElementById('monthlyGrid');grid.innerHTML='';
   const mm={};
-  if(useLedger){
-    // No entity filters active: use the sheet's cumulative TOTAL PROFIT ledger
-    // (last non-zero value per month, differenced) instead of summing NET CASH —
-    // matches the "All-Time Profit" rule and avoids drift from rounding/bonus
-    // accounting quirks that a raw per-row sum picks up over time.
-    let lastTP=null;
-    allBets.forEach(b=>{
-      if(!b.date) return;
-      if(b.totalProfit!==0) lastTP=b.totalProfit;
-      const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
-      mm[key]=lastTP;
-    });
-    const keys=Object.keys(mm).sort();
-    let prev=0;
-    keys.forEach(k=>{
-      const cur=mm[k]!==null?mm[k]:prev;
-      mm[k]=cur-prev;
-      prev=cur;
-    });
-  } else {
-    bets.filter(b=>isStatBet(b)&&!b.pending).forEach(b=>{
-      if(!b.date)return;const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
-      mm[key]=(mm[key]||0)+b.netCash;
-    });
-  }
+  // Same rows and profit rule as the cards and chart, so the tiles add up to Profit.
+  bets.filter(b=>isProfitRow(b)&&!b.pending).forEach(b=>{
+    if(!b.date)return;const key=b.date.getFullYear()+'-'+String(b.date.getMonth()+1).padStart(2,'0');
+    mm[key]=(mm[key]||0)+b.netCash;
+  });
   Object.entries(mm).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([key,val])=>{
     const[yr,mo]=key.split('-');const label=new Date(+yr,+mo-1,1).toLocaleDateString('en-AU',{month:'short',year:'2-digit'});
     const cell=document.createElement('div');cell.className='month-cell '+(val>=0?'pos':'neg');
@@ -1032,11 +1014,7 @@ function buildRecentFeed(bets,hyp){
   const pager=document.getElementById('recentPager');
   // Respect the selected Bowler / Tipster / Bet Type filters. "Hyperbot" is a
   // real TIPSTER value in allBets — it must never be diverted away from it.
-  const actMatch=b=>{
-    if(activityFilter.size===0) return true;
-    const bl=b.activity.toLowerCase();
-    return[...activityFilter].some(function(a){const al=a.toLowerCase();return al==='promo'?PROMO_FILTER_ACTS.has(bl):bl===al;});
-  };
+  const actMatch=b=>matchesBetType(b,activityFilter);
   const bsrc=bets.filter(b=>isStatBet(b)&&b.stake>0&&actMatch(b)
     &&(bowlerFilter.size===0||bowlerFilter.has(b.bowler))
     &&(tipsterFilter.size===0||tipsterFilter.has(b.tipster))
@@ -1109,7 +1087,7 @@ function fmt$(n){if(isNaN(n))return'—';const r=Math.round(n*100)/100;if(r===0)
 function fmtP(n){if(isNaN(n))return'—';return(n>=0?'+':'')+n.toFixed(1)+'%';}
 function fmtU(n){if(isNaN(n))return'—';return(n>=0?'+':'')+n.toFixed(2)+'u';}
 function setText(id,v){const e=document.getElementById(id);if(e)e.textContent=v;}
-function colorEl(id,v){const e=document.getElementById(id);if(!e)return;e.classList.remove('c-green','c-red');e.classList.add(v>=0?'c-green':'c-red');}
+function colorEl(id,v){const e=document.getElementById(id);if(!e)return;e.classList.remove('c-green','c-red');if(isNaN(v))return;e.classList.add(v>=0?'c-green':'c-red');}
 
 // ─── Controls ─────────────────────────────────────────────────────
 function setPeriod(d,btn){period=d;recentPage=0;document.querySelectorAll('.ptab').forEach(t=>t.classList.remove('active'));btn.classList.add('active');document.getElementById('customRange').classList.remove('active');render();}
